@@ -61,6 +61,7 @@ func TestRecordCommandsDataOptions(t *testing.T) {
 					target = &opts.RDelCmd
 				}
 				parser := flags.NewParser(target, flags.None)
+				parser.CommandHandler = func(_ flags.Commander, _ []string) error { return nil }
 				_, err := parser.ParseArgs(append([]string{"--name", "test", "--type", "TXT"}, args...))
 				if err != nil {
 					t.Fatal(err)
