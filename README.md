@@ -74,6 +74,7 @@ Help Options:
           --name=         record NAME or FQDN(with final dot) to add
           --type=         record TYPE to add
           --data=         record DATA to add
+          --data-base64=  base64-encoded record DATA to add
           --wait          wait for record propagation
           --wait-timeout= wait timeout for record propagation (default: 60s)
 ```
@@ -89,6 +90,17 @@ Add a TXT for DNS challenge
 ```
 ./sacloudns radd --wait --zone example.com --name _acme.example.com. --type TXT --data xxxxxx --ttl 30
 ```
+
+Alternatively, use `--data-base64` instead of `--data` to provide standard,
+padded Base64-encoded UTF-8 data. The decoded value is stored in the DNS record.
+For example:
+
+```
+./sacloudns radd --zone example.com --name test --type TXT --data-base64 aGVsbG8=
+```
+
+Specify exactly one of `--data` and `--data-base64`. The same options are
+available for `rset` and `rdelete`.
 
 with `--wait` option, sacloudns wait for DNS record propergation. `--wait` is only available for TXT and CNAME
 
@@ -107,6 +119,7 @@ Help Options:
           --name=         record NAME or FQDN(with final dot) to set
           --type=         record TYPE to set
           --data=         record DATA to set
+          --data-base64=  base64-encoded record DATA to set
           --wait          wait for record propagation
           --wait-timeout= wait timeout for record propagation (default: 60s)
 ```
@@ -127,6 +140,7 @@ Help Options:
           --name= record NAME or FQDN(with final dot) to delete
           --type= record TYPE to delete
           --data= record DATA to delete
+          --data-base64= base64-encoded record DATA to delete
 ```
 
 ```
