@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jessevdk/go-flags"
 	"github.com/joho/godotenv"
@@ -40,7 +42,8 @@ type raddOpts struct {
 	TTL         int           `long:"ttl" description:"record TTL to add" default:"300"`
 	Name        string        `long:"name" description:"record NAME or FQDN(with final dot) to add" required:"true"`
 	Type        string        `long:"type" description:"record TYPE to add" required:"true"`
-	RData       string        `long:"data" description:"record DATA to add" required:"true"`
+	RData       *string       `long:"data" description:"record DATA to add"`
+	RDataBase64 *string       `long:"data-base64" description:"base64-encoded record DATA to add"`
 	Wait        bool          `long:"wait" description:"wait for record propagation"`
 	WaitTimeout time.Duration `long:"wait-timeout" description:"wait timeout for record propagation" default:"60s"`
 }
@@ -50,16 +53,18 @@ type rsetOpts struct {
 	TTL         int           `long:"ttl" description:"record TTL to set" default:"300"`
 	Name        string        `long:"name" description:"record NAME or FQDN(with final dot) to set" required:"true"`
 	Type        string        `long:"type" description:"record TYPE to set" required:"true"`
-	RData       string        `long:"data" description:"record DATA to set" required:"true"`
+	RData       *string       `long:"data" description:"record DATA to set"`
+	RDataBase64 *string       `long:"data-base64" description:"base64-encoded record DATA to set"`
 	Wait        bool          `long:"wait" description:"wait for record propagation"`
 	WaitTimeout time.Duration `long:"wait-timeout" description:"wait timeout for record propagation" default:"60s"`
 }
 
 type rdelOpts struct {
-	Zone  string `long:"zone" description:"dnszone name to delete a record"`
-	Name  string `long:"name" description:"record NAME or FQDN(with final dot) to delete" required:"true"`
-	Type  string `long:"type" description:"record TYPE to delete" required:"true"`
-	RData string `long:"data" description:"record DATA to delete" required:"true"`
+	Zone        string  `long:"zone" description:"dnszone name to delete a record"`
+	Name        string  `long:"name" description:"record NAME or FQDN(with final dot) to delete" required:"true"`
+	Type        string  `long:"type" description:"record TYPE to delete" required:"true"`
+	RData       *string `long:"data" description:"record DATA to delete"`
+	RDataBase64 *string `long:"data-base64" description:"base64-encoded record DATA to delete"`
 }
 
 type mainOpts struct {
@@ -214,7 +219,7 @@ func fetchZone(ctx context.Context, name string) (*sacloud.DNS, error) {
 		searchName = searchName[0:63]
 	}
 	condition.Filter[search.Key("Name")] = search.PartialMatch(searchName)
-	result, err := searchZone(context.Background(), condition)
+	result, err := searchZone(ctx, condition)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +229,7 @@ func fetchZone(ctx context.Context, name string) (*sacloud.DNS, error) {
 		}
 	}
 	// If zone is not found in result by Name, get all zones.
-	result, err = searchZone(context.Background(), &sacloud.FindCondition{})
+	result, err = searchZone(ctx, &sacloud.FindCondition{})
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +301,31 @@ func (opts *listOpts) Execute(args []string) error {
 	return outJSON(result)
 }
 
+func recordData(data, encoded *string) (string, error) {
+	if data != nil && encoded != nil {
+		return "", fmt.Errorf("--data and --data-base64 cannot be used together")
+	}
+	if data != nil {
+		return *data, nil
+	}
+	if encoded == nil {
+		return "", fmt.Errorf("either --data or --data-base64 is required")
+	}
+	decoded, err := base64.StdEncoding.Strict().DecodeString(*encoded)
+	if err != nil {
+		return "", fmt.Errorf("invalid --data-base64: %w", err)
+	}
+	if !utf8.Valid(decoded) {
+		return "", fmt.Errorf("invalid --data-base64: decoded data must be UTF-8")
+	}
+	return string(decoded), nil
+}
+
 func (opts *raddOpts) Execute(args []string) error {
+	data, err := recordData(opts.RData, opts.RDataBase64)
+	if err != nil {
+		return err
+	}
 	if opts.Wait {
 		if err := availPropagation(opts.Type); err != nil {
 			return err
@@ -310,7 +339,7 @@ func (opts *raddOpts) Execute(args []string) error {
 	new := sacloud.NewDNSRecord(
 		types.EDNSRecordType(opts.Type),
 		opts.Name,
-		opts.RData,
+		data,
 		opts.TTL,
 	)
 	err = new.Validate()
@@ -318,7 +347,7 @@ func (opts *raddOpts) Execute(args []string) error {
 		return err
 	}
 	records := zone.GetRecords()
-	now := records.Find(opts.Name, types.EDNSRecordType(opts.Type), opts.RData)
+	now := records.Find(opts.Name, types.EDNSRecordType(opts.Type), data)
 	if now != nil {
 		return fmt.Errorf("record %v exists for zone %s", now, opts.Zone)
 	}
@@ -343,6 +372,10 @@ func (opts *raddOpts) Execute(args []string) error {
 }
 
 func (opts *rsetOpts) Execute(args []string) error {
+	data, err := recordData(opts.RData, opts.RDataBase64)
+	if err != nil {
+		return err
+	}
 	if opts.Wait {
 		if err := availPropagation(opts.Type); err != nil {
 			return err
@@ -356,7 +389,7 @@ func (opts *rsetOpts) Execute(args []string) error {
 	new := sacloud.NewDNSRecord(
 		types.EDNSRecordType(opts.Type),
 		opts.Name,
-		opts.RData,
+		data,
 		opts.TTL,
 	)
 	err = new.Validate()
@@ -390,6 +423,10 @@ func (opts *rsetOpts) Execute(args []string) error {
 }
 
 func (opts *rdelOpts) Execute(args []string) error {
+	data, err := recordData(opts.RData, opts.RDataBase64)
+	if err != nil {
+		return err
+	}
 	zone, err := fetchZone(context.Background(), opts.Zone)
 	if err != nil {
 		return err
@@ -398,7 +435,7 @@ func (opts *rdelOpts) Execute(args []string) error {
 	delete := sacloud.NewDNSRecord(
 		types.EDNSRecordType(opts.Type),
 		opts.Name,
-		opts.RData,
+		data,
 		42,
 	)
 	err = delete.Validate()
