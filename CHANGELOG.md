@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.0.11](https://github.com/kazeburo/sacloudns/compare/v0.0.10...v0.0.11) - 2026-12-22
+
+- go: bump the dependencies group across 1 directory with 5 updates by @dependabot[bot] in https://github.com/kazeburo/sacloudns/pull/51
+
 ## [v0.0.10](https://github.com/kazeburo/sacloudns/compare/v0.0.9...v0.0.10) - 2026-12-05
 
 - ci: bump Songmu/tagpr from 1.20.2 to 1.21.1 in the dependencies group by @dependabot[bot] in https://github.com/kazeburo/sacloudns/pull/34
